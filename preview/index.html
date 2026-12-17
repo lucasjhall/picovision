@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PicoVision stock screensaver preview</title>
+<style>
+* { box-sizing: border-box; }
+html, body { margin: 0; width: 100%; height: 100%; background: #08090d; color: #eee; font: 16px system-ui, sans-serif; }
+body { display: flex; flex-direction: column; }
+header { padding: .65rem 1rem; display: flex; align-items: center; gap: .75rem; flex-wrap: wrap; background: #161820; }
+header strong { margin-right: auto; }
+button { color: #fff; background: #34394a; border: 1px solid #778; border-radius: .3rem; padding: .45rem .8rem; cursor: pointer; }
+button[aria-pressed="true"] { background: #276747; }
+#note { color: #c7c9d2; font-size: .88rem; }
+main { flex: 1; min-height: 0; display: grid; place-items: center; overflow: hidden; }
+canvas { width: min(100vw, calc((100vh - 4rem) * 16 / 9)); height: min(calc(100vh - 4rem), 56.25vw); image-rendering: pixelated; image-rendering: crisp-edges; background: #000; }
+</style>
+</head>
+<body>
+<header>
+<strong>PicoVision screensaver preview — simulation only</strong>
+<button id="toasters" aria-pressed="true">Toasters</button>
+<button id="yule" aria-pressed="false">Yule Log</button>
+<button id="fullscreen">Fullscreen</button>
+<span id="note">480×270 16:9 preview; use widescreen PicoVision firmware on-device.</span>
+</header>
+<main><canvas id="screen" width="480" height="270" aria-label="480 by 270 simulated 16 by 9 PicoVision screen"></canvas></main>
+<script>
+(() => {
+  const W = 480, H = 270, CELL = 4, FIRE_X = 144, FIRE_Y = 124, FIRE_W = 48, FIRE_H = 16;
+  const FLAME_BASE_Y = FIRE_Y + FIRE_H * CELL, LOG_X = 168, LOG_Y = 188, LOG_W = 144, LOG_H = 32;
+  const canvas = document.querySelector('#screen');
+  const ctx = canvas.getContext('2d');
+  ctx.imageSmoothingEnabled = false;
+  let mode = 'toasters', frame = 0, timer = null, sheet = new Image(), objects = [], heat = new Uint8Array(FIRE_W * FIRE_H), embers = [];
+  sheet.src = '../examples/toaster.png';
+  const random = (a, b) => Math.random() * (b - a) + a;
+  function select(next) {
+    mode = next; frame = 0;
+    for (const [id, val] of [['toasters', next === 'toasters'], ['yule', next === 'yule']])
+      document.getElementById(id).setAttribute('aria-pressed', val);
+    if (next === 'toasters') objects = Array.from({length: 4}, () => ({
+      x: random(0, W - 32), y: random(0, H - 32), vx: -random(.65, 1.15), vy: random(.55, .95)
+    }));
+    else { heat.fill(0); embers = []; }
+    draw();
+  }
+  function toasterFrame() {
+    ctx.fillStyle = '#000'; ctx.fillRect(0, 0, W, H);
+    if (!sheet.complete || !sheet.naturalWidth) return;
+    const pingpong = [0, 1, 2, 3, 2, 1], sprite = pingpong[Math.floor(frame / 4) % pingpong.length];
+    for (const t of objects) {
+      t.x += t.vx; t.y += t.vy;
+      if (t.x + 32 < 0 || t.y >= H) {
+        if (Math.random() < .5) { t.x = Math.floor(random(W / 4, W + 25)); t.y = -32 - Math.floor(random(0, 41)); }
+        else { t.x = W + Math.floor(random(1, 73)); t.y = Math.floor(random(-16, H - 63)); }
+        t.vx = -random(.65, 1.15); t.vy = random(.55, .95);
+      }
+      ctx.drawImage(sheet, sprite * 32, 0, 32, 32, Math.trunc(t.x), Math.trunc(t.y), 32, 32);
+    }
+  }
+  const palette = ['#280a08','#5c120a','#9b1e0c','#da3a16','#f56030','#ff9156','#ffc68a','#ffebc3'];
+  function fireplace() {
+    ctx.fillStyle='#272122'; ctx.fillRect(0,0,W,H);
+    ctx.fillStyle='#3e3535';
+    for (const r of [[64,18,352,24],[76,46,328,18],[64,70,48,38],[64,114,48,38],[64,158,48,54],[368,70,48,38],[368,114,48,38],[368,158,48,54],[84,222,312,30]]) ctx.fillRect(...r);
+    ctx.fillStyle='#564946';
+    for (const r of [[72,22,152,3],[232,22,176,3],[84,50,144,3],[240,50,152,3],[68,74,36,3],[68,118,36,3],[68,162,36,3],[372,74,36,3],[372,118,36,3],[372,162,36,3],[96,226,128,3],[256,226,128,3]]) ctx.fillRect(...r);
+    ctx.fillStyle='#110c0e'; ctx.fillRect(112,68,256,150);
+    ctx.fillStyle='#272122'; ctx.fillRect(112,68,256,4); ctx.fillRect(112,68,4,150); ctx.fillRect(364,68,4,150);
+  }
+  function fireStep() {
+    const fw=FIRE_W, fh=FIRE_H, base=(fh-1)*fw;
+    for (let x=0; x<fw; x++) heat[base+x] = x>=11 && x<=36 && Math.random()<.8 ? Math.floor(random(190,256)) : 0;
+    for (let y=0; y<fh-1; y++) for (let x=0; x<fw; x++) {
+      const drift=[-1,0,0,1][Math.floor(Math.random()*4)], sx=Math.max(0,Math.min(fw-1,x+drift));
+      heat[y*fw+x]=Math.max(0,heat[(y+1)*fw+sx]-Math.floor(random(14,43)));
+    }
+    for (let i=0;i<embers.length;i++) { const e=embers[i]; e.y-=e.speed; e.x += [-1,0,0,1][Math.floor(Math.random()*4)]; e.life--; }
+    embers=embers.filter(e=>e.life>0 && e.y>FIRE_Y-12);
+    while (embers.length<7) embers.push({x:Math.floor(random(LOG_X+24,LOG_X+LOG_W-23)),y:Math.floor(random(LOG_Y-24,LOG_Y-3)),life:Math.floor(random(8,21)),speed:Math.random()<2/3?1:2});
+    for (let y=0; y<fh; y++) for (let x=0; x<fw; x++) {
+      const value=heat[y*fw+x]; if (value>=48) { ctx.fillStyle=palette[Math.min(7,value>>5)]; const top=FLAME_BASE_Y-Math.round((fh-y)*CELL*1.15), bottom=FLAME_BASE_Y-Math.round((fh-y-1)*CELL*1.15); ctx.fillRect(FIRE_X+x*CELL,top,CELL,bottom-top); }
+    }
+    for (const e of embers) { ctx.fillStyle=palette[e.life%3?6:7]; const s=e.life%2?4:3; ctx.fillRect(e.x,e.y,s,s); }
+  }
+  function log() {
+    ctx.fillStyle='#3d1e18'; ctx.fillRect(LOG_X,LOG_Y,LOG_W,LOG_H); ctx.fillRect(LOG_X+4,LOG_Y-4,LOG_W-8,4);
+    ctx.fillStyle='#743927'; ctx.fillRect(LOG_X+8,LOG_Y+4,LOG_W-12,8); ctx.fillRect(LOG_X+8,LOG_Y+16,LOG_W-12,8);
+    ctx.fillStyle='#b15b36'; ctx.fillRect(LOG_X+12,LOG_Y,LOG_W-16,4); ctx.fillRect(LOG_X+14,LOG_Y+12,24,4); ctx.fillRect(LOG_X+74,LOG_Y+8,20,4); ctx.fillRect(LOG_X+106,LOG_Y+18,22,4);
+    ctx.fillStyle='#d1804b'; ctx.fillRect(LOG_X,LOG_Y,16,LOG_H); ctx.fillRect(LOG_X+4,LOG_Y+4,4,LOG_H-8); ctx.fillRect(LOG_X+8,LOG_Y+8,4,LOG_H-16);
+  }
+  function draw() {
+    if (mode === 'toasters') toasterFrame(); else { fireplace(); fireStep(); log(); }
+    frame++;
+  }
+  function restart() { if (timer) clearInterval(timer); select(mode); timer = setInterval(draw, 1000/12); }
+  document.querySelector('#toasters').onclick = () => { select('toasters'); restart(); };
+  document.querySelector('#yule').onclick = () => { select('yule'); restart(); };
+  document.querySelector('#fullscreen').onclick = () => (document.documentElement.requestFullscreen ? document.documentElement.requestFullscreen() : null);
+  document.addEventListener('keydown', e => { if (e.key === 'Escape' && mode === 'yule') { select('toasters'); restart(); } });
+  select(mode); timer = setInterval(draw, 1000/12);
+})();
+</script>
+</body>
+</html>
